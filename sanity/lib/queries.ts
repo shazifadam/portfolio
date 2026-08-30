@@ -100,6 +100,8 @@ export const journalEntriesQuery = groq`
 export const journalEntryBySlugQuery = groq`
   *[_type == "journalEntry" && slug.current == $slug][0] {
     _id,
+    // Feeds the Article node's dateModified in the page's JSON-LD.
+    _updatedAt,
     "slug": slug.current,
     title,
     summary,

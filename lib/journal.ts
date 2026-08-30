@@ -63,6 +63,8 @@ export async function getAllJournalSlugs(): Promise<string[]> {
 // the PortableText renderer handles the per-block discriminator.
 export type JournalEntry = {
   _id: string;
+  /** Sanity's last-publish timestamp — the Article node's dateModified. */
+  _updatedAt?: string;
   slug: string;
   title: string;
   summary?: string;
@@ -74,6 +76,7 @@ export type JournalEntry = {
 };
 
 type SanityJournalEntry = SanityJournalListEntry & {
+  _updatedAt?: string;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   body?: any[];
 };
@@ -89,6 +92,7 @@ export async function getJournalEntry(
     if (!doc) return null;
     return {
       _id: doc._id,
+      _updatedAt: doc._updatedAt,
       slug: doc.slug,
       title: doc.title,
       summary: doc.summary,

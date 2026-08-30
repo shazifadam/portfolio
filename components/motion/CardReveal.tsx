@@ -1,10 +1,16 @@
 "use client";
 
-import { m, useInView } from "framer-motion";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { m } from "framer-motion";
+import { useEffect, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import {
+  REVEAL_INITIAL,
+  revealMotionProps,
+  useReveal,
+} from "@/components/motion/useReveal";
 
-// Reveals a single grid card with the standard blur+rise+fade transition.
+// Reveals a single grid card with the standard blur+rise+fade transition —
+// same values and SSR-visible phase machine as <BlurReveal> (see `useReveal`).
 //
 // On desktop (≥ md), `columnIndex` produces a row-aware right-to-left stagger:
 //   - columnIndex === 1 (right) → delay 0
@@ -28,8 +34,7 @@ export function CardReveal({
   columnIndex?: 0 | 1;
   className?: string;
 }) {
-  const ref = useRef<HTMLDivElement | null>(null);
-  const inView = useInView(ref, { once: true, margin: "0px 0px -10% 0px" });
+  const { ref, phase, onAnimationComplete } = useReveal<HTMLDivElement>();
 
   // Track viewport so the column-based delay only applies on desktop.
   const [isDesktop, setIsDesktop] = useState(false);
@@ -46,20 +51,11 @@ export function CardReveal({
   return (
     <m.div
       ref={ref}
+      data-reveal
       className={cn(className)}
-      initial={{ opacity: 0, filter: "blur(16px)", y: 12 }}
-      animate={
-        inView
-          ? { opacity: 1, filter: "blur(0px)", y: 0 }
-          : { opacity: 0, filter: "blur(16px)", y: 12 }
-      }
-      transition={{ duration: 1.5, ease: [0.22, 1, 0.36, 1], delay }}
-      onAnimationComplete={() => {
-        // Remove the filter property entirely once settled — leaving
-        // filter: blur(0px) active creates a stacking-context boundary
-        // that iOS Safari renders as a visible ring around the element.
-        if (inView && ref.current) ref.current.style.filter = "";
-      }}
+      initial={REVEAL_INITIAL}
+      onAnimationComplete={onAnimationComplete}
+      {...revealMotionProps(phase, delay)}
     >
       {children}
     </m.div>

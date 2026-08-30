@@ -1,9 +1,12 @@
 // Content-Security-Policy for the marketing site (everything except /studio).
 //
-// Report-Only on purpose — observe violations in DevTools for a release cycle,
-// then flip to `Content-Security-Policy` (Tier 2/3). There is no reporting
-// endpoint, so no `report-uri` / `report-to`: violations surface only in the
-// browser console.
+// ENFORCED since 2026-08-30. It ran as Report-Only for a release cycle; a
+// headless-Chrome sweep of all 10 public routes on that date produced zero
+// violations, so the header was flipped to `Content-Security-Policy`. There is
+// no reporting endpoint, so no `report-uri` / `report-to`: violations surface
+// only in the browser console — which now also means they BREAK the page.
+// Adding any third-party origin (script, image, font, XHR host) means adding
+// it to this policy FIRST, in the same change.
 //
 // Origins were derived from an audit of app/ components/ lib/ sanity/:
 //   - no <script>/<iframe>/dangerouslySetInnerHTML anywhere
@@ -12,9 +15,9 @@
 //   - Vercel Analytics + Speed Insights serve from /_vercel/* (same-origin) in
 //     production and from va.vercel-scripts.com in dev/debug mode
 //
-// `frame-ancestors` and `upgrade-insecure-requests` are ignored by browsers in
-// Report-Only mode (they log a notice). They're kept so the flip to enforced
-// needs no edit; framing and TLS are already covered by X-Frame-Options and HSTS.
+// `frame-ancestors` and `upgrade-insecure-requests` are live now that the
+// header is enforced; framing and TLS are belt-and-braces covered by
+// X-Frame-Options and HSTS too.
 const siteCsp = [
   "default-src 'self'",
   // Next 14 emits inline bootstrap scripts without a nonce (nonces would need
@@ -36,16 +39,22 @@ const siteCsp = [
   "upgrade-insecure-requests",
 ].join("; ");
 
-// Looser Report-Only policy for the embedded Sanity Studio, which is a full
-// SPA: it evaluates generated code paths (GROQ / Vision), talks to the Sanity
-// APIs directly, and uses blob: workers.
+// Looser policy for the embedded Sanity Studio, which is a full SPA: it
+// evaluates generated code paths (GROQ / Vision), talks to the Sanity APIs
+// directly, and uses blob: workers.
+//
+// Deliberately still Report-Only: the 2026-08-30 sweep couldn't exercise a
+// logged-in Studio session, so the policy is unproven past the login screen.
+// It did catch one real violation — core.sanity-cdn.com/bridge.js (and
+// bridge-*.js), the Studio's presentation bridge — hence that origin in both
+// script-src and connect-src.
 const studioCsp = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://core.sanity-cdn.com",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https://cdn.sanity.io https://*.sanity.io",
   "font-src 'self' data:",
-  "connect-src 'self' https://*.sanity.io wss://*.sanity.io https://api.sanity.io https://*.api.sanity.io",
+  "connect-src 'self' https://*.sanity.io wss://*.sanity.io https://api.sanity.io https://*.api.sanity.io https://core.sanity-cdn.com",
   "frame-src 'self' https://*.sanity.io",
   "worker-src 'self' blob:",
   "object-src 'none'",
@@ -112,7 +121,8 @@ const nextConfig = {
         source: "/((?!studio(?:/|$)).*)",
         headers: [
           { key: "X-Frame-Options", value: "DENY" },
-          { key: "Content-Security-Policy-Report-Only", value: siteCsp },
+          // Enforced — see the siteCsp comment.
+          { key: "Content-Security-Policy", value: siteCsp },
         ],
       },
       {
@@ -125,6 +135,7 @@ const nextConfig = {
           { key: "X-Frame-Options", value: "SAMEORIGIN" },
           // Harmless duplicate of the route-level noindex on /studio.
           { key: "X-Robots-Tag", value: "noindex, nofollow" },
+          // Still Report-Only — see the studioCsp comment.
           { key: "Content-Security-Policy-Report-Only", value: studioCsp },
         ],
       },

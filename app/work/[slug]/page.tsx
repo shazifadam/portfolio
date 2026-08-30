@@ -13,16 +13,18 @@ import {
 } from "@/components/case-study/ContentBlock";
 import { WorkGrid } from "@/components/case-study/WorkGrid";
 import { CaseStudyMeta } from "@/components/case-study/CaseStudyMeta";
+import { JsonLd } from "@/components/seo/JsonLd";
 import { LazyVideo } from "@/components/ui/LazyVideo";
 import { mapSanityCard, type SanityCaseStudyCard } from "@/lib/case-studies";
 import { portableTextToPlain } from "@/lib/utils";
+import { SITE_URL } from "@/lib/site";
 import { client } from "@/sanity/lib/client";
 import { urlFor } from "@/sanity/lib/image";
 import {
   caseStudyBySlugQuery,
   allCaseStudySlugsQuery,
 } from "@/sanity/lib/queries";
-import type { TagValue } from "@/lib/tags";
+import { TAGS, type TagValue } from "@/lib/tags";
 import type { SanityImageSource } from "@sanity/image-url";
 
 export const revalidate = 60;
@@ -70,6 +72,32 @@ type CaseStudyDoc = SanityCaseStudyCard & {
   similarStudies?: SanityCaseStudyCard[];
 };
 
+// Full title as one string — "Start — End" when there's a second half.
+function fullTitle(doc: CaseStudyDoc): string {
+  return `${doc.titleStart}${doc.titleEnd ? ` — ${doc.titleEnd}` : ""}`;
+}
+
+// Crawler-facing description: the opening of the overview body, falling back
+// to the title pair. Shared by generateMetadata and the page's JSON-LD so the
+// two can't drift.
+function caseStudyDescription(doc: CaseStudyDoc): string {
+  return (
+    portableTextToPlain(doc.overviewBody) ||
+    `${fullTitle(doc)}. Case study by Shazif Adam.`
+  );
+}
+
+// 1200×630 social crop of the cover, or the /work listing's default card.
+function caseStudyOgImage(doc: CaseStudyDoc): string {
+  return doc.coverImage
+    ? urlFor(doc.coverImage as SanityImageSource)
+        .width(1200)
+        .height(630)
+        .quality(85)
+        .url()
+    : "/og/case-studies.png";
+}
+
 export async function generateMetadata({
   params,
 }: {
@@ -93,20 +121,8 @@ export async function generateMetadata({
     // /og/case-studies.png from the /work listing.
     const ogDescription = `${doc.titleStart} — Shazif Adam`;
 
-    // The crawler-facing description is real prose instead — the opening of
-    // the overview body, falling back to the title pair when the case study
-    // has no overview.
-    const overviewExcerpt = portableTextToPlain(doc.overviewBody);
-    const description =
-      overviewExcerpt ||
-      `${doc.titleStart}${doc.titleEnd ? ` — ${doc.titleEnd}` : ""}. Case study by Shazif Adam.`;
-    const ogImage = doc.coverImage
-      ? urlFor(doc.coverImage as SanityImageSource)
-          .width(1200)
-          .height(630)
-          .quality(85)
-          .url()
-      : "/og/case-studies.png";
+    const description = caseStudyDescription(doc);
+    const ogImage = caseStudyOgImage(doc);
 
     return {
       title: doc.titleStart,
@@ -162,8 +178,58 @@ export default async function CaseStudyPage({
     doc.showPostLaunch && (doc.postLaunchBlocks?.length ?? 0) > 0;
   const hasSimilar = (doc.similarStudies?.length ?? 0) > 0;
 
+  const canonicalUrl = `${SITE_URL}/work/${params.slug}`;
+  const ogImage = caseStudyOgImage(doc);
+  // Relative fallbacks (/og/case-studies.png) must be absolutised — structured
+  // data is read outside the page's own origin.
+  const jsonLdImage = ogImage.startsWith("http")
+    ? ogImage
+    : `${SITE_URL}${ogImage}`;
+  const tagLabels = (doc.tags ?? []).map((t: TagValue) => TAGS[t]?.label ?? t);
+
+  // CreativeWork for the case study itself + a BreadcrumbList so the SERP
+  // shows Home › Case Studies › <title> instead of a bare URL. author/creator
+  // reference the Person declared once in app/layout.tsx.
+  const jsonLd = [
+    {
+      "@context": "https://schema.org",
+      "@type": "CreativeWork",
+      name: fullTitle(doc),
+      description: caseStudyDescription(doc),
+      image: jsonLdImage,
+      url: canonicalUrl,
+      ...(doc.publishedAt ? { datePublished: doc.publishedAt } : {}),
+      author: { "@id": `${SITE_URL}/#person` },
+      creator: { "@id": `${SITE_URL}/#person` },
+      ...(tagLabels.length > 0
+        ? { genre: tagLabels, keywords: tagLabels.join(", ") }
+        : {}),
+      inLanguage: "en",
+    },
+    {
+      "@context": "https://schema.org",
+      "@type": "BreadcrumbList",
+      itemListElement: [
+        { "@type": "ListItem", position: 1, name: "Home", item: `${SITE_URL}/` },
+        {
+          "@type": "ListItem",
+          position: 2,
+          name: "Case Studies",
+          item: `${SITE_URL}/work`,
+        },
+        {
+          "@type": "ListItem",
+          position: 3,
+          name: fullTitle(doc),
+          item: canonicalUrl,
+        },
+      ],
+    },
+  ];
+
   return (
     <article>
+      <JsonLd data={jsonLd} />
       {/* ── White section: header + cover + sections + content blocks ─────
           Padding mirrors the Figma frame (pt-80 / pb-144 → py-20 / md:py-36).
           The WHOLE prose stack lives in this single section so backgrounds
@@ -312,7 +378,11 @@ export default async function CaseStudyPage({
         <section className="bg-semantic-surface-primary py-20 md:py-36">
           <Container>
             <SectionBlock heading="Similar Case Studies" fullWidth>
-              <WorkGrid items={doc.similarStudies!.map(mapSanityCard)} />
+              {/* SectionBlock renders its heading as an h2 — cards go a level down. */}
+              <WorkGrid
+                items={doc.similarStudies!.map(mapSanityCard)}
+                cardHeadingLevel="h3"
+              />
             </SectionBlock>
           </Container>
         </section>

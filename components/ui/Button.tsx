@@ -12,8 +12,10 @@ type Size = "sm" | "md";
 // Sizes:
 //   md — 44px tall pill + 44×44 circle + 24px arrow (Contact, Get in touch). Figma 184:7018.
 //   sm — 36px tall pill + 36×36 circle + 20px arrow (Know More).            Figma 181:1242.
-const wrapperBase =
-  "group inline-flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-brand-black";
+// No component-local focus ring: the global surface-aware `*:focus-visible`
+// outline in globals.css handles it. The old black ring was invisible on the
+// light-variant button sitting on the dark footer/navbar.
+const wrapperBase = "group inline-flex items-center";
 
 const surface: Record<Variant, string> = {
   dark: "bg-brand-black text-brand-lightest",

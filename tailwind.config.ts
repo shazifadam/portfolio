@@ -24,6 +24,8 @@ const config: Config = {
         semantic: {
           "text-primary": "var(--semantic-text-primary)",
           "text-secondary": "var(--semantic-text-secondary)",
+          // Lighter secondary ink for dark surfaces (6:1 on #111110).
+          "text-secondary-on-dark": "var(--semantic-text-secondary-on-dark)",
           "surface-dark": "var(--semantic-surface-bg-dark)",
           "surface-primary": "var(--semantic-surface-bg-primary)",
           "border-light": "var(--semantic-border-light)",

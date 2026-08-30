@@ -17,9 +17,12 @@ export function Hero() {
                 the rendering — visually identical to the <p> it replaced. */}
             <h1 className="text-h3 text-brand-black">
               I&apos;m{" "}
+              {/* Orange text on the #e8e6e1 hero is only 1.9:1 — fails WCAG AA.
+                  The ink is black and the accent survives as the underline
+                  (and as the hover colour, where the link is deliberate). */}
               <Link
                 href="/about"
-                className="text-brand-accent-orange underline decoration-brand-accent-orange underline-offset-4"
+                className="text-brand-black underline decoration-brand-accent-orange decoration-2 underline-offset-4 transition-colors hover:text-brand-accent-orange"
               >
                 Shazif
               </Link>

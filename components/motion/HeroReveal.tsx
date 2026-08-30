@@ -5,11 +5,15 @@ import { useRef, type ReactNode } from "react";
 
 // On-load reveal for hero content (above the fold). Animates blur + slight
 // rise — but NOT opacity — so the content is always visible during page load
-// and SSR. JS just resolves the soft → sharp transition once Framer Motion
-// hydrates.
+// and SSR (blurred, 32px low). JS just resolves the soft → sharp transition
+// once Framer Motion hydrates; the headline is the home LCP element and it is
+// painted from the first frame either way.
 //
 // Triggers on mount (no IntersectionObserver) since the hero is in view
 // by definition.
+//
+// `data-reveal` lets the <noscript> rule in app/layout.tsx strip the inline
+// blur for visitors without JS.
 
 export function HeroReveal({
   children,
@@ -35,6 +39,7 @@ export function HeroReveal({
   return (
     <m.div
       ref={ref}
+      data-reveal
       className={className}
       initial={initial}
       animate={animate}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useForm } from "react-hook-form";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/utils";
@@ -14,10 +14,13 @@ type FormValues = {
   name: string;
   email: string;
   message: string;
+  // Honeypot — real people never fill this. The API silently accepts and
+  // discards any submission where it's non-empty.
+  company?: string;
 };
 
 const inputBase =
-  "w-full rounded-sm border border-transparent bg-brand-light-gray px-3 py-2 text-p1 text-brand-black placeholder:text-brand-dark-gray placeholder:opacity-70 outline-none transition-colors focus:bg-brand-white focus:border-brand-black";
+  "w-full rounded-sm border border-transparent bg-brand-light-gray px-3 py-2 text-p1 text-brand-black placeholder:text-brand-dark-gray outline-none transition-colors focus:bg-brand-white focus:border-brand-black";
 
 export function ContactForm() {
   const {
@@ -27,16 +30,29 @@ export function ContactForm() {
     formState: { errors, isSubmitting },
   } = useForm<FormValues>();
   const [status, setStatus] = useState<"idle" | "success" | "error">("idle");
+  // Server-supplied error text (e.g. the rate-limit message), when there is one.
+  const [serverError, setServerError] = useState<string | null>(null);
+  const honeypotId = useId();
 
   const onSubmit = async (values: FormValues) => {
     setStatus("idle");
+    setServerError(null);
     try {
       const res = await fetch("/api/contact", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(values),
       });
-      if (!res.ok) throw new Error("Failed");
+      if (!res.ok) {
+        // Prefer the API's own message ("Too many messages — try again
+        // later.") over the generic one when it sends a string `error`.
+        const data = (await res.json().catch(() => null)) as
+          | { error?: unknown }
+          | null;
+        if (typeof data?.error === "string") setServerError(data.error);
+        setStatus("error");
+        return;
+      }
       setStatus("success");
       reset();
     } catch {
@@ -45,31 +61,41 @@ export function ContactForm() {
   };
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="flex w-full flex-col gap-8">
+    <form
+      onSubmit={handleSubmit(onSubmit)}
+      className="relative flex w-full flex-col gap-8"
+    >
       <Field label="Name" error={errors.name?.message}>
-        <input
-          type="text"
-          autoComplete="name"
-          placeholder="Enter your name"
-          className={inputBase}
-          {...register("name", { required: "Name is required" })}
-        />
+        {(control) => (
+          <input
+            type="text"
+            autoComplete="name"
+            placeholder="Enter your name"
+            className={inputBase}
+            {...control}
+            {...register("name", { required: "Name is required" })}
+          />
+        )}
       </Field>
 
       <Field label="Email Address" error={errors.email?.message}>
-        <input
-          type="email"
-          autoComplete="email"
-          placeholder="Your Email Address"
-          className={inputBase}
-          {...register("email", {
-            required: "Email is required",
-            pattern: {
-              value: /[^\s@]+@[^\s@]+\.[^\s@]+/,
-              message: "Enter a valid email",
-            },
-          })}
-        />
+        {(control) => (
+          <input
+            type="email"
+            autoComplete="email"
+            placeholder="Your Email Address"
+            className={inputBase}
+            {...control}
+            {...register("email", {
+              required: "Email is required",
+              pattern: {
+                // Anchored to mirror the server's check in app/api/contact.
+                value: /^[^\s@<>()[\]\\,;:"]+@[^\s@<>()[\]\\,;:"]+\.[^\s@<>()[\]\\,;:".]{2,}$/,
+                message: "Enter a valid email",
+              },
+            })}
+          />
+        )}
       </Field>
 
       <Field
@@ -79,26 +105,49 @@ export function ContactForm() {
           "A few icebreakers: What's about your business that keeps you up at night? How would you define success for your project? What's getting in the way of it? If you don't fix this problem, how long can you manage the current situation of your business? I could go on and on, but you get the point."
         }
       >
-        <textarea
-          rows={5}
-          placeholder="Tell me about your project or your collaboration idea"
-          className={cn(inputBase, "h-[151px] resize-y")}
-          {...register("message", { required: "Message is required" })}
-        />
+        {(control) => (
+          <textarea
+            rows={5}
+            placeholder="Tell me about your project or your collaboration idea"
+            className={cn(inputBase, "h-[151px] resize-y")}
+            {...control}
+            {...register("message", { required: "Message is required" })}
+          />
+        )}
       </Field>
+
+      {/* Honeypot — off-screen and out of the tab order, but still a real
+          registered field so it rides along in the JSON body. */}
+      <div
+        aria-hidden="true"
+        className="absolute -left-[9999px] top-auto h-px w-px overflow-hidden"
+      >
+        <label htmlFor={honeypotId}>Company</label>
+        <input
+          id={honeypotId}
+          type="text"
+          tabIndex={-1}
+          autoComplete="off"
+          {...register("company")}
+        />
+      </div>
 
       {/* Submit row — full-width centered on mobile, right-aligned on desktop. */}
       <div className="flex flex-col items-center gap-3 md:flex-row md:items-center md:justify-end">
-        {status === "success" && (
-          <span className="text-p3 text-semantic-text-secondary">
-            Thanks — I&apos;ll be in touch.
-          </span>
-        )}
-        {status === "error" && (
-          <span className="text-p3 text-brand-accent-orange">
-            Something went wrong. Try again.
-          </span>
-        )}
+        {/* Always rendered (empty when idle) so the status change is announced
+            rather than read as a brand-new region. */}
+        <div aria-live="polite" aria-atomic="true">
+          {status === "success" && (
+            <span className="text-p3 text-semantic-text-secondary">
+              Thanks — I&apos;ll be in touch.
+            </span>
+          )}
+          {status === "error" && (
+            <span className="text-p3 text-brand-accent-orange">
+              {serverError ?? "Something went wrong. Try again."}
+            </span>
+          )}
+        </div>
         <Button variant="dark" type="submit" disabled={isSubmitting}>
           {isSubmitting ? "Sending…" : "Send Your Request"}
         </Button>
@@ -106,6 +155,15 @@ export function ContactForm() {
     </form>
   );
 }
+
+// Props the Field hands to its control so the label, helper and error stay
+// wired to it. Helper text sits OUTSIDE the <label> — inside it, the Message
+// label's accessible name ran to 301 characters.
+type ControlProps = {
+  id: string;
+  "aria-describedby"?: string;
+  "aria-invalid"?: true;
+};
 
 function Field({
   label,
@@ -116,16 +174,37 @@ function Field({
   label: string;
   error?: string;
   helper?: string;
-  children: React.ReactNode;
+  children: (control: ControlProps) => React.ReactNode;
 }) {
+  const uid = useId();
+  const id = `${uid}-field`;
+  const helperId = `${uid}-helper`;
+  const errorId = `${uid}-error`;
+  const describedBy =
+    [helper ? helperId : null, error ? errorId : null]
+      .filter(Boolean)
+      .join(" ") || undefined;
+
   return (
-    <label className="flex w-full flex-col gap-1.5">
-      <span className="text-p2 text-brand-black">{label}</span>
-      {children}
+    <div className="flex w-full flex-col gap-1.5">
+      <label htmlFor={id} className="text-p2 text-brand-black">
+        {label}
+      </label>
+      {children({
+        id,
+        "aria-describedby": describedBy,
+        "aria-invalid": !!error || undefined,
+      })}
       {helper && (
-        <span className="text-p3 text-brand-dark-gray opacity-70">{helper}</span>
+        <p id={helperId} className="text-p3 text-semantic-text-secondary">
+          {helper}
+        </p>
       )}
-      {error && <span className="text-p3 text-brand-accent-orange">{error}</span>}
-    </label>
+      {error && (
+        <p id={errorId} role="alert" className="text-p3 text-brand-accent-orange">
+          {error}
+        </p>
+      )}
+    </div>
   );
 }

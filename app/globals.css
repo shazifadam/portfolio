@@ -18,9 +18,15 @@
     /* Semantic */
     --semantic-text-primary: #111110;
     --semantic-text-secondary: #6b6b6b;
+    /* Lighter secondary ink for dark surfaces — #6b6b6b is only 3.5:1 on
+       #111110 and fails WCAG AA for small text; #9a9a9a clears 6:1. */
+    --semantic-text-secondary-on-dark: #9a9a9a;
     --semantic-surface-bg-dark: #111110;
     --semantic-surface-bg-primary: #faf9f6;
     --semantic-border-light: #e8e6e1;
+
+    /* Focus ring colour — surface-aware; overridden on dark surfaces below. */
+    --focus-ring: var(--brand-black);
 
     /* Fonts (variables wired by next/font in lib/fonts.ts) */
     --font-display: var(--font-stk-bureau-serif), Georgia, "Times New Roman", serif;
@@ -90,6 +96,20 @@
     background-color: var(--semantic-border-light);
   }
 
+  /* Surface-aware token re-points. Dark sections (`bg-semantic-surface-dark`,
+     Tailwind's generated utility class — matching on it works because the
+     class is present in the compiled CSS) and dark routes (`html.dark-surface`,
+     set by RouteBackground for /about) swap the secondary ink and the focus
+     ring for their dark-surface counterparts. This fixes every existing
+     `text-semantic-text-secondary` usage inside a dark section in place —
+     SectionLabel, Expertise body, Testimonials meta, Footer © all land at
+     6:1 without touching those files. */
+  .bg-semantic-surface-dark,
+  html.dark-surface {
+    --semantic-text-secondary: var(--semantic-text-secondary-on-dark);
+    --focus-ring: var(--brand-white);
+  }
+
   /* Grain overlay — global, non-interactive. baseFrequency 1.2 gives a finer
      pixel-level grain (vs the broader splotches at 0.9), opacity 0.08 keeps it
      visible without dominating the page surface. The grain reads stronger
@@ -105,16 +125,6 @@
     mix-blend-mode: multiply;
   }
 
-  /* Hide the native cursor over elements tagged with `data-coming-soon` —
-     ComingSoonCursor renders a custom badge in its place. Limited to devices
-     with a fine pointer so touch users still see the default behaviour. */
-  @media (hover: hover) and (pointer: fine) {
-    [data-coming-soon],
-    [data-coming-soon] * {
-      cursor: none;
-    }
-  }
-
   @media (prefers-reduced-motion: reduce) {
     *,
     *::before,
@@ -128,11 +138,12 @@
 
   /* Keyboard focus ring — applies to all interactive elements when
      navigated via keyboard (focus-visible), but stays invisible on click
-     so mouse/touch users don't see persistent rings. brand-accent-orange
-     reads with strong contrast on both light and dark surfaces, so the
-     same colour works site-wide without a per-section override. */
+     so mouse/touch users don't see persistent rings. Colour comes from
+     --focus-ring, which flips to white inside dark sections/routes: the old
+     accent-orange ring was only 2.3:1 on the cream surface and failed the
+     3:1 minimum for non-text contrast. */
   *:focus-visible {
-    outline: 2px solid var(--brand-accent-orange);
+    outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
     border-radius: var(--radius-sm);
   }

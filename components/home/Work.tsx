@@ -22,7 +22,8 @@ export async function Work() {
               <HorizontalRule />
             </div>
           </BlurReveal>
-          <WorkGrid items={items} />
+          {/* Section heading above is an h2, so the cards are h3. */}
+          <WorkGrid items={items} cardHeadingLevel="h3" />
           <BlurReveal>
             <div className="flex justify-center">
               <OutlineButton href="/work">View More Work</OutlineButton>

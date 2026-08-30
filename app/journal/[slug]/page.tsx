@@ -7,15 +7,30 @@ import { BlurReveal } from "@/components/motion/BlurReveal";
 import { CardReveal } from "@/components/motion/CardReveal";
 import { JournalBody } from "@/components/journal/JournalBody";
 import { JournalShare } from "@/components/journal/JournalShare";
+import { JsonLd } from "@/components/seo/JsonLd";
 import {
   formatJournalDate,
   getAllJournalSlugs,
   getJournalEntries,
   getJournalEntry,
+  type JournalEntry,
 } from "@/lib/journal";
 import { portableTextToPlain } from "@/lib/utils";
+import { SITE_URL } from "@/lib/site";
 
 export const revalidate = 60;
+
+// Search engines get real prose: the editor's summary if there is one,
+// otherwise the opening of the article body, otherwise the OG line. Shared
+// so the <meta name="description"> and the Article node in JSON-LD can never
+// drift apart.
+function articleDescription(entry: JournalEntry): string {
+  return (
+    entry.summary?.trim() ||
+    portableTextToPlain(entry.body) ||
+    `${entry.title} — Shazif Adam`
+  );
+}
 
 export async function generateStaticParams() {
   const slugs = await getAllJournalSlugs();
@@ -42,12 +57,7 @@ export async function generateMetadata({
   const ogDescription = `${entry.title} — Shazif Adam`;
   const ogImage = entry.coverImageUrl ?? "/og/the-offcuts.png";
 
-  // Search engines get real prose: the editor's summary if there is one,
-  // otherwise the opening of the article body.
-  const description =
-    entry.summary?.trim() ||
-    portableTextToPlain(entry.body) ||
-    ogDescription;
+  const description = articleDescription(entry);
 
   return {
     title: entry.title,
@@ -91,8 +101,26 @@ export default async function JournalEntryPage({
   // one. Falls back gracefully when the dataset has fewer entries.
   const moreEntries = allEntries.filter((e) => e.slug !== params.slug).slice(0, 2);
 
+  // Article node. author + publisher point at the Person declared once in
+  // app/layout.tsx rather than restating it, so Google folds every article
+  // into the same author entity.
+  const articleJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    headline: entry.title,
+    description: articleDescription(entry),
+    ...(entry.coverImageUrl ? { image: entry.coverImageUrl } : {}),
+    ...(entry.publishedAt ? { datePublished: entry.publishedAt } : {}),
+    ...(entry._updatedAt ? { dateModified: entry._updatedAt } : {}),
+    author: { "@id": `${SITE_URL}/#person` },
+    publisher: { "@id": `${SITE_URL}/#person` },
+    mainEntityOfPage: `${SITE_URL}/journal/${params.slug}`,
+    inLanguage: "en",
+  };
+
   return (
     <article>
+      <JsonLd data={articleJsonLd} />
       <section className="bg-brand-white py-20 md:py-36">
         <Container>
           {/* Article column — 770px on desktop, full-width on mobile. */}

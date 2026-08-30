@@ -1,7 +1,21 @@
 "use client";
 
-import { m, useInView } from "framer-motion";
-import { useRef, type ReactNode } from "react";
+import { m } from "framer-motion";
+import type { ReactNode } from "react";
+import {
+  REVEAL_INITIAL,
+  revealMotionProps,
+  useReveal,
+} from "@/components/motion/useReveal";
+
+// Standard scroll reveal for heading / text blocks below the hero:
+// `blur 16px → 0` + `y 12 → 0` (+ `opacity 0 → 1` for blocks that were below
+// the fold), 1.5s ease-smooth — the grain-emerges look.
+//
+// SSR-visible since 2026-08-30: the server renders the block blurred + offset
+// but painted, and only blocks below the first viewport are hidden — after
+// mount, never in the HTML. See `useReveal` for the phase machine, the
+// no-flash guarantee and the no-JS fallback.
 
 export function BlurReveal({
   children,
@@ -12,23 +26,16 @@ export function BlurReveal({
   delay?: number;
   className?: string;
 }) {
-  const ref = useRef<HTMLDivElement | null>(null);
-  const inView = useInView(ref, { once: true, margin: "0px 0px -10% 0px" });
+  const { ref, phase, onAnimationComplete } = useReveal<HTMLDivElement>();
 
   return (
     <m.div
       ref={ref}
+      data-reveal
       className={className}
-      initial={{ opacity: 0, filter: "blur(16px)", y: 12 }}
-      animate={
-        inView
-          ? { opacity: 1, filter: "blur(0px)", y: 0 }
-          : { opacity: 0, filter: "blur(16px)", y: 12 }
-      }
-      transition={{ duration: 1.5, ease: [0.22, 1, 0.36, 1], delay }}
-      onAnimationComplete={() => {
-        if (inView && ref.current) ref.current.style.filter = "";
-      }}
+      initial={REVEAL_INITIAL}
+      onAnimationComplete={onAnimationComplete}
+      {...revealMotionProps(phase, delay)}
     >
       {children}
     </m.div>

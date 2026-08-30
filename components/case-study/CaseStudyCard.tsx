@@ -32,6 +32,13 @@ export type CaseStudyCardData = {
 
 type Props = CaseStudyCardData & {
   variant: CaseStudyCardVariant;
+  /**
+   * Heading tag for the card title. The card must not assume its place in the
+   * document outline: /work has an h1 page title so its cards are h2 (the
+   * default), while the home Work section and the "Similar Case Studies" grid
+   * sit under their own h2 and pass "h3".
+   */
+  headingLevel?: "h2" | "h3";
   className?: string;
 };
 
@@ -44,8 +51,13 @@ export function CaseStudyCard({
   coverImage,
   coverVideo,
   variant,
+  headingLevel = "h2",
   className,
 }: Props) {
+  // Tailwind's preflight strips the browser's default heading font-size and
+  // margin, so h2 and h3 render byte-identically here — only the outline
+  // (and screen-reader navigation) changes.
+  const Heading = headingLevel;
   // Aspect — mobile is uniform (both variants 600/489); desktop big keeps that
   // ratio while small switches to 530/363. Width is owned by the parent (e.g.
   // WorkGrid wraps each card in a width-bearing motion.div) so this card always
@@ -76,7 +88,7 @@ export function CaseStudyCard({
           ) : coverImage ? (
             <ProtectedImage
               src={coverImage}
-              alt=""
+              alt={`${titleStart}${titleEnd ? ` — ${titleEnd}` : ""} cover`}
               fill
               sizes="(max-width: 768px) 100vw, 50vw"
               className="object-cover"
@@ -86,7 +98,7 @@ export function CaseStudyCard({
 
         {/* Title: [titleStart in brand colour] [—] [titleEnd]. The em-dash sits
             in --semantic-border-light so it reads as a quiet separator. */}
-        <p className="text-h3 text-brand-black max-w-[510px]">
+        <Heading className="text-h3 text-brand-black max-w-[510px]">
           <span style={titleStartColor ? { color: titleStartColor } : undefined}>
             {titleStart}
           </span>
@@ -97,7 +109,7 @@ export function CaseStudyCard({
               {titleEnd}
             </>
           )}
-        </p>
+        </Heading>
       </div>
 
       {tags && tags.length > 0 && (

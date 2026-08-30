@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import type { RefObject } from "react";
 import { m } from "framer-motion";
 import { Container } from "./Container";
 import { Button } from "@/components/ui/Button";
@@ -78,6 +79,9 @@ function useScrollLock(locked: boolean) {
   }, [locked]);
 }
 
+// Ties the hamburger's aria-controls to the dialog element.
+const MOBILE_MENU_ID = "mobile-menu";
+
 export function Navbar() {
   const [menuOpen, setMenuOpen] = useState(false);
   // Hide the navbar when the user scrolls down; reveal it when they scroll up.
@@ -88,6 +92,8 @@ export function Navbar() {
   // including when the navbar slides back in on scroll-up.
   const [atTop, setAtTop] = useState(true);
   const lastScrollY = useRef(0);
+  // Focus returns here when the mobile menu closes.
+  const hamburgerRef = useRef<HTMLButtonElement>(null);
   const pathname = usePathname();
   const isDark = isDarkRoute(pathname);
 
@@ -243,9 +249,11 @@ export function Navbar() {
 
           {/* Mobile menu trigger */}
           <button
+            ref={hamburgerRef}
             type="button"
             aria-label="Open menu"
             aria-expanded={menuOpen}
+            aria-controls={MOBILE_MENU_ID}
             onClick={() => setMenuOpen(true)}
             className={cn(
               "lg:hidden inline-flex h-10 w-10 items-center justify-center",
@@ -258,7 +266,11 @@ export function Navbar() {
       </header>
 
       {/* MOBILE MENU — full-viewport overlay */}
-      <MobileMenu open={menuOpen} onClose={() => setMenuOpen(false)} />
+      <MobileMenu
+        open={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        triggerRef={hamburgerRef}
+      />
     </>
   );
 }
@@ -266,12 +278,74 @@ export function Navbar() {
 function MobileMenu({
   open,
   onClose,
+  triggerRef,
 }: {
   open: boolean;
   onClose: () => void;
+  triggerRef: RefObject<HTMLButtonElement>;
 }) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+
+  // Focus moves to the Close button on open and back to the hamburger on
+  // close, and the rest of the page goes inert meanwhile. React 18's JSX
+  // types don't carry `inert`, so it's set as a DOM attribute rather than
+  // type-hacked onto the elements. The <header> holds the hamburger, so the
+  // cleanup must clear inert BEFORE handing focus back to it — otherwise the
+  // focus() call lands on an inert element and is ignored.
+  useEffect(() => {
+    if (!open) return;
+    const main = document.getElementById("main");
+    const header = document.querySelector("header");
+    // Capture the hamburger node now — the Navbar stays mounted, so it's the
+    // same element at cleanup, and reading the ref then trips the lint rule.
+    const trigger = triggerRef.current;
+    main?.setAttribute("inert", "");
+    header?.setAttribute("inert", "");
+    closeRef.current?.focus();
+    return () => {
+      main?.removeAttribute("inert");
+      header?.removeAttribute("inert");
+      trigger?.focus();
+    };
+  }, [open, triggerRef]);
+
+  // Keep Tab / Shift+Tab cycling inside the dialog (logo, close, 4 links,
+  // Contact CTA) instead of escaping into the inert page behind it.
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Tab") return;
+      const root = dialogRef.current;
+      if (!root) return;
+      const focusable = Array.from(
+        root.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      );
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+      const outside = !(active instanceof Node) || !root.contains(active);
+      if (e.shiftKey) {
+        if (outside || active === first) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (outside || active === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [open]);
+
   return (
     <div
+      ref={dialogRef}
+      id={MOBILE_MENU_ID}
       role="dialog"
       aria-modal="true"
       aria-label="Mobile navigation"
@@ -297,6 +371,7 @@ function MobileMenu({
           />
         </Link>
         <button
+          ref={closeRef}
           type="button"
           aria-label="Close menu"
           onClick={onClose}

@@ -15,7 +15,14 @@ import {
 // — both cards in a row enter the viewport at the same instant (they share a
 // top edge), so the delay produces a clean right-then-left sequence.
 
-export function WorkGrid({ items }: { items: CaseStudyCardData[] }) {
+export function WorkGrid({
+  items,
+  cardHeadingLevel = "h2",
+}: {
+  items: CaseStudyCardData[];
+  /** Passed straight through to every card — see CaseStudyCard's `headingLevel`. */
+  cardHeadingLevel?: "h2" | "h3";
+}) {
   // Chunk into rows of 2.
   const rows: CaseStudyCardData[][] = [];
   for (let i = 0; i < items.length; i += 2) {
@@ -44,11 +51,19 @@ export function WorkGrid({ items }: { items: CaseStudyCardData[] }) {
             className="flex flex-col gap-16 sm:flex-row sm:gap-0 sm:items-start sm:justify-between"
           >
             <CardReveal columnIndex={0} className={`w-full ${leftWidth}`}>
-              <CaseStudyCard {...row[0]} variant={leftVariant} />
+              <CaseStudyCard
+                {...row[0]}
+                variant={leftVariant}
+                headingLevel={cardHeadingLevel}
+              />
             </CardReveal>
             {row[1] && (
               <CardReveal columnIndex={1} className={`w-full ${rightWidth}`}>
-                <CaseStudyCard {...row[1]} variant={rightVariant} />
+                <CaseStudyCard
+                  {...row[1]}
+                  variant={rightVariant}
+                  headingLevel={cardHeadingLevel}
+                />
               </CardReveal>
             )}
           </div>

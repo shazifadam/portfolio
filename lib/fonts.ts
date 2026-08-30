@@ -37,4 +37,10 @@ export const stkBureauSerif = localFont({
   ],
   variable: "--font-stk-bureau-serif",
   display: "swap",
+  // next/font builds a size-adjusted fallback from Arial by default. Arial's
+  // glyphs are much wider than this serif face, so on a slow first load the
+  // fallback headline wrapped to one extra line (/about h1: 243px vs 194px)
+  // and the whole page jumped when the real font swapped in (CLS 0.084).
+  // Deriving the fallback from a serif keeps the line count stable.
+  adjustFontFallback: "Times New Roman",
 });

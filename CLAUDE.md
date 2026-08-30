@@ -150,7 +150,9 @@ clsx
 --brand-black            #111110
 --brand-white            #ffffff
 --semantic-text-primary       #111110
---semantic-text-secondary     #6b6b6b
+--semantic-text-secondary     #6b6b6b   /* re-pointed to …-on-dark inside dark sections — see §4.0 */
+--semantic-text-secondary-on-dark #9a9a9a /* 6:1 on the dark surface (#6b6b6b is only 3.5:1) */
+--focus-ring                  var(--brand-black)  /* white inside dark sections */
 --semantic-surface-bg-dark    #111110
 --semantic-surface-bg-primary #faf9f6
 --semantic-border-light       #e8e6e1
@@ -230,14 +232,17 @@ These are the established interaction and animation patterns. **Any new page (Wo
 | Pattern | Component / Where it lives | Rule |
 |---|---|---|
 | **Layout container** | `<Container>` ([components/layout/Container.tsx](components/layout/Container.tsx)) | Wraps every section's inner content. Width via `--container-max` (96rem / 1536px). Full-bleed effects (backgrounds, gradients, marquees) sit OUTSIDE Container. |
-| **Section reveal — text/heading blocks** | `<BlurReveal>` ([components/motion/BlurReveal.tsx](components/motion/BlurReveal.tsx)) | Wraps heading/text blocks below the hero. Viewport-triggered (`useInView`, fires once at `-10%` margin). `opacity 0→1` + `blur 16px→0` + `y 12px→0`, **1.5s** `cubic-bezier(0.22, 1, 0.36, 1)`. |
-| **Section reveal — grid/card sections** | `<CardReveal>` ([components/motion/CardReveal.tsx](components/motion/CardReveal.tsx)) | Per-card viewport-triggered reveal. Same blur+y+opacity values as BlurReveal (1.5s, ease-smooth). On desktop applies a **0.2s delay to left-column cards** (`columnIndex === 0`) so the right card reveals first per row. Mobile (single column) suppresses the per-position delay — every card animates as it scrolls in. |
-| **Hero on-load reveal** | `<HeroReveal>` ([components/motion/HeroReveal.tsx](components/motion/HeroReveal.tsx)) | Mount-triggered (no IntersectionObserver — hero is in view by definition). `opacity 0→1` + `blur 24px→0` + `y 32px→0`, 1.5s. Used for staggered hero-element reveals with explicit `delay` per child. |
+| **Section reveal — text/heading blocks** | `<BlurReveal>` ([components/motion/BlurReveal.tsx](components/motion/BlurReveal.tsx)) — state machine in [components/motion/useReveal.ts](components/motion/useReveal.ts) | Wraps heading/text blocks below the hero. Viewport-triggered (`useInView`, fires once at `-10%` margin). `blur 16px→0` + `y 12→0` (+ `opacity 0→1` only for blocks that were below the fold), **1.5s** `cubic-bezier(0.22, 1, 0.36, 1)`. **SSR-visible since 2026-08-30**: the server renders the block *blurred + offset but painted* (`initial={REVEAL_INITIAL}`, never `opacity: 0`), so LCP images paint pre-hydration and the page reads as "loading" rather than blank. After mount a layout effect decides: in the first viewport → sharpen + rise from where it is (never blinks out); below the fold → hidden synchronously, then blur-reveals on scroll. The settled `filter` is removed on completion (iOS Safari ring). A `<noscript>` rule in `app/layout.tsx` strips `[data-reveal]` inline styles for JS-off visitors. **Never put `opacity: 0` in the SSR output** — that was the /about LCP + no-JS bug. |
+| **Section reveal — grid/card sections** | `<CardReveal>` ([components/motion/CardReveal.tsx](components/motion/CardReveal.tsx)) | Per-card reveal, same `useReveal` machine + values as BlurReveal. On desktop applies a **0.2s delay to left-column cards** (`columnIndex === 0`) so the right card reveals first per row. Mobile (single column) suppresses the per-position delay — every card animates as it scrolls in. |
+| **Hero on-load reveal** | `<HeroReveal>` ([components/motion/HeroReveal.tsx](components/motion/HeroReveal.tsx)) | Mount-triggered (no IntersectionObserver — hero is in view by definition). `blur 24px→0` + `y 32px→0`, 1.5s, **no opacity** by default — the headline is the home LCP text, and the server renders it blurred-but-painted. `fade` prop adds `opacity 0→1` (caption / GIF grid only; the pills don't fade). Explicit `delay` per child. |
+| **Marquee** | `<Marquee>` ([components/ui/Marquee.tsx](components/ui/Marquee.tsx)) | Every CSS ticker (`.animate-artwork-ticker`) goes through it: pauses off-screen (IntersectionObserver), on hover and on focus-within; `content-visibility: auto` on the clip. Sits OUTSIDE any reveal wrapper so it is SSR-visible. |
 | **Page transitions** | none | `PageTransition.tsx` (a pass-through) was deleted 2026-08-29. Route transitions, if ever re-added, must not wrap the hero in opacity (View Transitions API is the candidate — see Tasks.md). |
 | **Underline links** | `<UnderlineLink>` ([components/ui/UnderlineLink.tsx](components/ui/UnderlineLink.tsx)) | Used by every nav link AND every footer text link. Absolute 2px underline that slides 4px down + colour-shifts on hover; **text never moves**. Variants: `navDark`, `navLight`, `footerMuted`, `disabled`. |
 | **CTA button** | `<Button>` ([components/ui/Button.tsx](components/ui/Button.tsx)) | Pill + separate circle. Default touching, hover translates the circle right `+4px` (no layout shift). Sizes: `md` (44px) default, `sm` (36px) for secondary CTAs like "Know More". |
-| **Coming-soon hover cursor** | `<ComingSoonCursor>` mounted in [app/layout.tsx](app/layout.tsx) | Triggered by `data-coming-soon` attribute on any element. Desktop hover only (`(hover: hover) and (pointer: fine)`). Native cursor hidden via global rule in `globals.css`. Used for Journal + Shop in the navbar; reuse for any "not yet shipped" element. |
-| **Grain texture** | Global `body::after` ([app/globals.css](app/globals.css)) | `feTurbulence baseFrequency=1.2`, `opacity 0.08`, `mix-blend-mode: multiply`. Always present — reveals scatter through it during BlurReveal/CardReveal which is what gives the "grain emerges" feel. Don't disable per-section. |
+| **Coming-soon cursor** | removed 2026-08-30 | `ComingSoonCursor` + the `[data-coming-soon]` cursor rule are gone (nothing used the attribute; it re-rendered React on every mousemove). `ComingSoonBadge` still exists for inline use. |
+| **Grain texture** | Global `body::after` ([app/globals.css](app/globals.css)) | `feTurbulence baseFrequency=1.2`, `opacity 0.08`, `mix-blend-mode: multiply`. Always present — measured free. Don't disable per-section. |
+| **Surface-aware tokens** | `.bg-semantic-surface-dark, html.dark-surface { … }` in [app/globals.css](app/globals.css) | Inside any dark section (or on a dark route) two tokens re-point automatically: `--semantic-text-secondary` → `--semantic-text-secondary-on-dark` (#9a9a9a, 6:1) and `--focus-ring` → white. So `text-semantic-text-secondary` and `:focus-visible` are correct on both surfaces with no per-component classes — never add a manual "on dark" colour override. |
+| **Focus ring** | `*:focus-visible` in [app/globals.css](app/globals.css) | `2px solid var(--focus-ring)` (black on light, white on dark). Components must NOT ship their own `focus-visible:ring-*` / `outline-none` overrides (Button's was removed 2026-08-30). |
 | **Reduced-motion** | `@media (prefers-reduced-motion: reduce)` in [app/globals.css](app/globals.css) **+** `<MotionConfig reducedMotion="user">` in [components/motion/MotionProvider.tsx](components/motion/MotionProvider.tsx) | The CSS rule clamps CSS animations; MotionConfig makes Framer honour the OS setting (it ignored it before 2026-08-29). No per-component handling needed. |
 | **Token discipline** | All colour / font / radius / spacing | Through CSS variables and the named type classes (§3.2 table). Never inline `#hex`, never use raw `font-family`, never bypass `--container-max` / `--container-px`. Add a token before bypassing one. |
 
@@ -267,9 +272,9 @@ Desktop: `[Logo]   Work · About · Journal · Shop↗   [Contact CTA]`
   - **Shows** after scrolling UP ≥ **30px** (upward accumulator). Reversing resets the up accumulator.
   - Transform: `translate-y-0` ↔ `-translate-y-full`, **600ms** `ease-smooth`. Scroll handler is rAF-throttled.
   - Mobile menu open keeps the navbar pinned visible regardless of scroll state.
-- Work, About → `<UnderlineLink variant="navDark">`.
-- Journal, Shop → `<UnderlineLink variant="disabled">` wrapped in `<span data-coming-soon>` (triggers the desktop hover cursor — Shop also has the ↗ arrow).
-- Contact CTA → `<Button variant="dark" size="md">`.
+- Work, About, Journal → `<UnderlineLink variant="navDark">` (`navLight` on dark routes); Shop → `external` with the ↗ arrow.
+- Contact CTA → `<Button variant="dark" size="md">` (`light` on dark routes).
+- Hamburger: `aria-expanded` + `aria-controls="mobile-menu"`, holds a ref so focus can return to it.
 
 Mobile: hamburger trigger → full-viewport `<MobileMenu>` overlay (defined in the same file).
 - Wrapper: `fixed inset-0 z-[100]` with `100dvh` (not `100vh`, so iOS keyboard/address bar doesn't clip the Contact CTA).
@@ -277,9 +282,9 @@ Mobile: hamburger trigger → full-viewport `<MobileMenu>` overlay (defined in t
 - Top bar: logo placeholder (gray-dark) + close (×) button. Always rendered while overlay is in DOM.
 - **Body is conditionally rendered** (`{open && <MobileMenuBody />}`) so motion children re-mount and replay their entrance animation on every open.
 - Items (Work · About · Journal · Shop) followed by Contact CTA — Contact pinned to the bottom via `flex-1 flex-col justify-between` + `pb-12`.
-- Disabled items (Journal, Shop) show `<ComingSoonBadge tone="onDark">` next to the label.
 - Body scroll is locked while open (`useScrollLock`).
 - `Escape` closes the menu.
+- **Focus management (2026-08-30):** on open, focus moves to the Close button and `#main` + `<header>` get the `inert` DOM attribute (set via `setAttribute` — React 18 types lack `inert`); Tab / Shift+Tab cycle inside the dialog; on close, `inert` is removed **before** focus returns to the hamburger (focusing an inert element is a no-op). Keep this order.
 - **Item reveal cadence** (motion.li per item, mandatory):
   - `initial = { opacity: 0, filter: "blur(24px)", y: 32 }` → `animate = { opacity: 1, filter: "blur(0px)", y: 0 }`
   - duration **0.6s** with `cubic-bezier(0.22, 1, 0.36, 1)`
@@ -307,12 +312,8 @@ Pill saying "Coming Soon" — Figma 237:8657. Two tones:
 
 Text always uses `.text-cta` (Geist SemiBold 15.75, +1.125, uppercase) in `--semantic-text-secondary`.
 
-### ComingSoonCursor — [components/ui/ComingSoonCursor.tsx](components/ui/ComingSoonCursor.tsx)
-Mounted once, globally, in [app/layout.tsx](app/layout.tsx).
-- Listens to global `mousemove` + `mouseover`. Visible only while the cursor is over an element with `data-coming-soon`.
-- Restricted to fine-pointer / hover-capable devices via `(hover: hover) and (pointer: fine)` — touch devices never see it.
-- Native cursor is hidden over `[data-coming-soon]` via the global rule in [app/globals.css](app/globals.css).
-- Renders a `ComingSoonBadge tone="onLight"` slightly above the cursor position.
+### ComingSoonCursor — removed 2026-08-30
+Deleted along with its `[data-coming-soon]` cursor rule in `globals.css` and its mount in `app/layout.tsx`. Nothing used the attribute, and the component re-rendered React on every mousemove. `ComingSoonBadge` is currently unused but kept for inline "not yet shipped" labels.
 
 ### SectionLabel — [components/ui/SectionLabel.tsx](components/ui/SectionLabel.tsx)
 `.text-label` in `--semantic-text-secondary`.
@@ -604,7 +605,9 @@ Mount Sanity Studio at `/studio` via `app/studio/[[...tool]]/page.tsx`. Config i
 
 | Effect | Where | Detail |
 |---|---|---|
-| Blur/grain reveal | All sections below hero | IntersectionObserver, 1200ms, `cubic-bezier(0.22,1,0.36,1)` |
+| Blur/grain reveal | All sections below hero | `useReveal` machine: blur 16 + y 12 (+ opacity for below-fold blocks), 1.5s `cubic-bezier(0.22,1,0.36,1)`; **SSR renders blurred-but-visible, never `opacity:0`** (since 2026-08-30) |
+| Hero reveal | Home hero | blur 24 + y 32, no opacity (headline is LCP); `fade` only for caption/grid |
+| Marquee | Artwork strip | CSS ticker via `<Marquee>` — paused off-screen / hover / focus-within |
 | Page transition | — | none (removed 2026-08-29) |
 | Grain texture | Global | `body::after` SVG `feTurbulence`, opacity 0.08, multiply — measured free, keep |
 | Navbar | On scroll | hide/show accumulator, no backdrop blur |
@@ -666,7 +669,10 @@ Reduce-motion: CSS clamp in globals.css + `MotionConfig reducedMotion="user"` �
 - **Every route declares its own `alternates.canonical` + `openGraph` + `twitter`** in its `metadata`/`generateMetadata` — Next 14 does not inherit `alternates` from the layout. Slug pages: top-level `description` is real copy (`portableTextToPlain` in `lib/utils.ts`), OG description stays `"<title> — Shazif Adam"`.
 - **Videos go through `<LazyVideo>`** (`components/ui/LazyVideo.tsx`). Raw `<video autoPlay>` eager-downloads the whole MP4 — /work was pulling 57–74 MB before this.
 - **Sanity images**: `urlFor()` already appends `.auto("format")`; don't add `.format()` at call sites. Sanity client is `@sanity/client` — import `createClient` from there, not `next-sanity` (bundle bloat). `groq` is a local identity tag in `sanity/lib/queries.ts`.
-- **Security headers live in `next.config.mjs`** — CSP is `Content-Security-Policy-Report-Only` on purpose (observe in DevTools for a release cycle, then enforce). Site policy excludes `/studio`, which has its own looser policy. Adding a third-party origin = add it to the CSP.
+- **Security headers live in `next.config.mjs`** — the site CSP is **enforced** (`Content-Security-Policy`, since 2026-08-30 after a clean 10-route headless sweep). `/studio` has its own looser policy, still `Report-Only` (a logged-in Studio session hasn't been swept). **Adding a third-party script/image/connect origin = add it to the CSP in the same change, or it will be blocked in production.** No `report-uri`: violations only surface in the browser console.
+- **`/api/contact` is hardened** — same-origin (`Origin` host must equal `Host`; `Sec-Fetch-Site: cross-site` rejected), 16 KB body cap, JSON-only, honeypot field **`company`** (must stay empty; the form renders it visually hidden — never rename one side without the other), anchored email regex (mirrored in `ContactForm`), and a 3/hour/IP rate limit via `lib/rate-limit.ts` (in-memory per instance by default; set `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` for a shared limit — no SDK, plain fetch). Fails open if Redis is down.
+- **Structured data** — `components/seo/JsonLd.tsx`. Root layout emits `WebSite` + `Person` (`{SITE_URL}/#person`); `/journal/[slug]` emits `Article` (uses `_updatedAt` from the query); `/work/[slug]` emits `CreativeWork` + `BreadcrumbList`. Author/publisher references point at `#person` — keep the ids stable. `SITE_NAME`, `PERSON`, `SOCIAL_URLS` live in `lib/site.ts` (Footer duplicates the socials list for now).
+- **Headings on cards** — `CaseStudyCard` renders a real heading (`headingLevel` prop, `WorkGrid cardHeadingLevel`): `h2` on `/work` (page has an h1), `h3` on home and in "Similar Case Studies" (both sit under an h2). Journal cards are already `h2`/`h3` the same way.
 - **Repo is public.** No personal emails/keys in CLAUDE.md, comments, or fixtures.
 
 ---
@@ -683,9 +689,14 @@ SANITY_API_READ_TOKEN=
 
 RESEND_API_KEY=
 CONTACT_TO_EMAIL=            # inbox that receives contact-form submissions (set in .env.local / Vercel)
+RESEND_FROM_EMAIL=           # sender; defaults to Resend's sandbox onboarding@resend.dev until the domain is verified
 
-NEXT_PUBLIC_PLAUSIBLE_DOMAIN=shazifadam.com
+# Optional — shared contact-form rate limit (lib/rate-limit.ts). Absent = per-instance in-memory fallback.
+UPSTASH_REDIS_REST_URL=
+UPSTASH_REDIS_REST_TOKEN=
 ```
+
+Analytics need no env vars (Vercel Analytics + Speed Insights are zero-config).
 
 ---
 

@@ -5,9 +5,9 @@ import "./globals.css";
 import { geist, inter, stkBureauSerif } from "@/lib/fonts";
 import { SiteShell } from "@/components/layout/SiteShell";
 import { RouteBackground } from "@/components/layout/RouteBackground";
-import { ComingSoonCursor } from "@/components/ui/ComingSoonCursor";
 import { MotionProvider } from "@/components/motion/MotionProvider";
-import { SITE_URL } from "@/lib/site";
+import { JsonLd } from "@/components/seo/JsonLd";
+import { PERSON, SITE_NAME, SITE_URL, SOCIAL_URLS } from "@/lib/site";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -61,6 +61,36 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 };
 
+// Site-wide structured data. One @graph with the two nodes every other
+// route points at by @id: the WebSite and the Person behind it. Per-page
+// Article / CreativeWork nodes (work + journal slug pages) reference
+// `${SITE_URL}/#person` as author/publisher instead of restating the
+// identity, which is what lets Google merge them into one entity.
+const siteJsonLd = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": `${SITE_URL}/#website`,
+      name: SITE_NAME,
+      url: `${SITE_URL}/`,
+      publisher: { "@id": `${SITE_URL}/#person` },
+      inLanguage: "en",
+    },
+    {
+      "@type": "Person",
+      "@id": `${SITE_URL}/#person`,
+      name: PERSON.name,
+      jobTitle: PERSON.jobTitle,
+      description: PERSON.description,
+      url: `${SITE_URL}/`,
+      image: `${SITE_URL}/images/headshot-1.png`,
+      sameAs: SOCIAL_URLS,
+      worksFor: { "@type": "Organization", name: "Encrea Studio" },
+    },
+  ],
+};
+
 export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
@@ -68,6 +98,13 @@ export default function RootLayout({
     <html lang="en" className={`${geist.variable} ${inter.variable} ${stkBureauSerif.variable}`}>
       <body className="min-h-screen bg-semantic-surface-primary text-semantic-text-primary">
         <MotionProvider>
+        {/* Reveal wrappers are server-rendered blurred + offset (see
+            components/motion/useReveal.ts) and JS sharpens them. Without JS
+            nothing would ever sharpen, so strip those inline styles here.
+            `!important` is needed to beat Framer's inline `style`. */}
+        <noscript>
+          <style>{`[data-reveal]{filter:none!important;transform:none!important;opacity:1!important}`}</style>
+        </noscript>
         {/* Skip-to-content link — invisible until a keyboard user tabs to
             it; lets them jump past the navbar. Standard a11y pattern. */}
         <a
@@ -85,7 +122,7 @@ export default function RootLayout({
             {children}
           </main>
         </SiteShell>
-        <ComingSoonCursor />
+        <JsonLd data={siteJsonLd} />
         {/* Vercel Analytics + Speed Insights — both free tier, cookieless,
             privacy-friendly. Auto-track App Router push-state navigations.
             No env var needed; the @vercel/analytics package ships a no-op
