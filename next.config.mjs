@@ -14,6 +14,8 @@
 //   - the only remote host is cdn.sanity.io (images + case-study MP4s)
 //   - Vercel Analytics + Speed Insights serve from /_vercel/* (same-origin) in
 //     production and from va.vercel-scripts.com in dev/debug mode
+//   - challenges.cloudflare.com: the Turnstile captcha on /contact (script,
+//     its iframe and its XHR), added 2026-12-13
 //
 // `frame-ancestors` and `upgrade-insecure-requests` are live now that the
 // header is enforced; framing and TLS are belt-and-braces covered by
@@ -23,15 +25,17 @@ const siteCsp = [
   // Next 14 emits inline bootstrap scripts without a nonce (nonces would need
   // middleware, which this repo doesn't have) — 'unsafe-inline' is required.
   // No 'unsafe-eval': Framer Motion's LazyMotion/`m` doesn't need it.
-  "script-src 'self' 'unsafe-inline' https://va.vercel-scripts.com",
+  // challenges.cloudflare.com = Turnstile api.js, loaded only by the contact form.
+  "script-src 'self' 'unsafe-inline' https://va.vercel-scripts.com https://challenges.cloudflare.com",
   // framer-motion writes inline styles on animating elements.
   "style-src 'self' 'unsafe-inline'",
   // data: covers the grain texture SVG in globals.css.
   "img-src 'self' data: blob: https://cdn.sanity.io",
   "media-src 'self' https://cdn.sanity.io",
   "font-src 'self' data:",
-  "connect-src 'self' https://*.sanity.io wss://*.sanity.io https://va.vercel-scripts.com https://vitals.vercel-insights.com",
-  "frame-src 'none'",
+  "connect-src 'self' https://*.sanity.io wss://*.sanity.io https://va.vercel-scripts.com https://vitals.vercel-insights.com https://challenges.cloudflare.com",
+  // The Turnstile widget renders in a Cloudflare iframe; nothing else frames.
+  "frame-src https://challenges.cloudflare.com",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",

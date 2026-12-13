@@ -1,26 +1,35 @@
 import { NextResponse } from "next/server";
 import { Resend } from "resend";
 import { rateLimit } from "@/lib/rate-limit";
+import {
+  CONTACT_MESSAGES,
+  validateEmail,
+  validateMessage,
+  validateName,
+} from "@/lib/contact-validation";
+import { emailDomainCanReceiveMail } from "@/lib/email-domain";
+import { TURNSTILE_TOKEN_MAX_LENGTH } from "@/lib/turnstile";
+import {
+  getTurnstileServerConfig,
+  verifyTurnstileToken,
+} from "@/lib/turnstile-server";
 
-// Node runtime so the Resend SDK has access to crypto/streams it expects.
-// Edge runtime would also work but offers no advantage for this endpoint.
+// Node runtime so the Resend SDK has access to crypto/streams it expects, and
+// so the MX check can use node:dns.
 export const runtime = "nodejs";
 
 type Payload = {
-  name?: string;
-  email?: string;
-  message?: string;
+  name?: unknown;
+  email?: unknown;
+  message?: unknown;
   /** Honeypot — see below. Never rendered visibly by the form. */
-  company?: string;
+  company?: unknown;
+  /** Cloudflare Turnstile response token (lib/turnstile-server.ts). */
+  turnstileToken?: unknown;
 };
 
-// Anchored AND stricter than "anything@anything": the classic /[^\s@]+@…/
-// still accepts "<x>a@b.co</x>" because angle brackets aren't whitespace, and
-// that string would then land in a replyTo header. So brackets, quotes,
-// commas, semicolons, colons and backslashes are excluded from every part,
-// and the TLD needs at least two characters.
-const EMAIL_PATTERN =
-  /^[^\s@<>()[\]\\,;:"]+@[^\s@<>()[\]\\,;:"]+\.[^\s@<>()[\]\\,;:".]{2,}$/;
+// Field rules and the anchored email pattern live in lib/contact-validation.ts,
+// shared with ContactForm so client and server can never disagree.
 
 // 16 KB is ~3x the largest legitimate payload (5000-char message + fields).
 const MAX_BODY_BYTES = 16384;
@@ -82,6 +91,10 @@ export async function POST(req: Request) {
   } catch {
     return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
   }
+  // `null`, an array or a bare string would otherwise throw below (500).
+  if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
+    return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
+  }
 
   // ── Honeypot ─────────────────────────────────────────────────────────
   // The form ships a hidden `company` field no human ever fills. Anything in
@@ -91,50 +104,81 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: true });
   }
 
-  const name = payload.name?.trim();
-  const email = payload.email?.trim();
-  const message = payload.message?.trim();
+  // ── Field validation (same rules as the form) ─────────────────────────
+  const fieldError =
+    validateName(payload.name) ??
+    validateEmail(payload.email) ??
+    validateMessage(payload.message);
+  if (fieldError) {
+    return NextResponse.json({ error: `${fieldError}.` }, { status: 400 });
+  }
+  // Validators passed, so all three are non-empty strings.
+  const name = (payload.name as string).trim();
+  const email = (payload.email as string).trim();
+  const message = (payload.message as string).trim();
 
-  if (!name || !email || !message) {
+  // The domain must be able to receive mail. Fails open on anything but a
+  // definitive "no" (see lib/email-domain.ts).
+  const domain = email.slice(email.lastIndexOf("@") + 1);
+  if (!(await emailDomainCanReceiveMail(domain))) {
     return NextResponse.json(
-      { error: "Name, email, and message are all required." },
+      { error: "That email domain can't receive mail. Check the address." },
       { status: 400 },
     );
   }
-  if (name.length > 200) {
-    return NextResponse.json(
-      { error: "Name is too long (200 chars max)." },
-      { status: 400 },
-    );
-  }
-  if (email.length > 320) {
-    return NextResponse.json(
-      { error: "Email address is too long." },
-      { status: 400 },
-    );
-  }
-  if (!EMAIL_PATTERN.test(email)) {
-    return NextResponse.json(
-      { error: "Enter a valid email address." },
-      { status: 400 },
-    );
-  }
-  if (message.length > 5000) {
-    return NextResponse.json(
-      { error: "Message is too long (5000 chars max)." },
-      { status: 400 },
-    );
+
+  // Client IP, shared by Turnstile (remoteip) and the rate limit. Vercel
+  // always sets x-forwarded-for; the first entry is the client.
+  const clientIp =
+    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    req.headers.get("x-real-ip")?.trim() ||
+    null;
+
+  // ── Captcha (Cloudflare Turnstile) ───────────────────────────────────
+  // Before the rate limit so failed challenges don't burn a real visitor's
+  // quota, and before Resend so no unverified request sends mail. Fails
+  // CLOSED when Cloudflare can't be reached: spam is the problem this layer
+  // solves, and the honeypot / rate limit / MX check already fail open.
+  const captcha = getTurnstileServerConfig();
+  if (captcha.enabled) {
+    const token = payload.turnstileToken;
+    if (typeof token !== "string" || token.trim() === "") {
+      return NextResponse.json(
+        { error: CONTACT_MESSAGES.captchaRequired },
+        { status: 400 },
+      );
+    }
+    if (token.length > TURNSTILE_TOKEN_MAX_LENGTH) {
+      return NextResponse.json(
+        { error: "Verification failed. Please try again." },
+        { status: 400 },
+      );
+    }
+    const verdict = await verifyTurnstileToken(token, captcha.secret, clientIp);
+    if (!verdict.ok) {
+      if (verdict.reason === "unavailable") {
+        return NextResponse.json(
+          {
+            error:
+              "Verification is unavailable right now. Please try again in a minute.",
+          },
+          { status: 503 },
+        );
+      }
+      console.warn("[contact] turnstile rejected", verdict.errorCodes);
+      return NextResponse.json(
+        { error: "Verification failed. Please try again." },
+        { status: 400 },
+      );
+    }
+  } else {
+    console.warn(`[contact] captcha OFF: ${captcha.reason}`);
   }
 
   // ── Rate limit, keyed on the client IP ───────────────────────────────
-  // Vercel always sets x-forwarded-for; the first entry is the client. Falls
-  // back to a shared "unknown" bucket rather than letting header-strippers
-  // through unlimited.
-  const ip =
-    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    req.headers.get("x-real-ip")?.trim() ||
-    "unknown";
-  const limit = await rateLimit(`contact:${ip}`, {
+  // Falls back to a shared "unknown" bucket rather than letting
+  // header-strippers through unlimited.
+  const limit = await rateLimit(`contact:${clientIp ?? "unknown"}`, {
     limit: RATE_LIMIT,
     windowSeconds: RATE_WINDOW_SECONDS,
   });
